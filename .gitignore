@@ -1,0 +1,19 @@
+# Gradle
+.gradle/
+**/build/
+
+# Android Studio / local machine
+.idea/
+local.properties
+*.iml
+.DS_Store
+
+# Signing material (never commit private keys)
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Generated artifacts
+*.apk
+*.aab
