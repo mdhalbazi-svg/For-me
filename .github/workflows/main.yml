@@ -1,78 +1,204 @@
-Skip to content
-mdhalbazi-svg
-For-me
-Repository navigation
-Code
-Issues
-Android APK and AAB
-Add AndroidManifest.xml for Prayer Clock app #3
-Annotations
-1 error and 2 warnings
-Verify and build Android artifacts
-failed 1 minute ago in 41s
-1s
-1s
-0s
-7s
-1s
-1s
-7s
-9s
-0s
-1s
-8s
-Run ./gradlew --no-daemon clean testDebugUnitTest
-To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
-Daemon will be stopped at the end of the build 
-> Task :app:clean UP-TO-DATE
-> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
-> Task :app:preBuild UP-TO-DATE
-> Task :app:preDebugBuild UP-TO-DATE
-> Task :app:checkDebugAarMetadata
-> Task :app:generateDebugResValues FROM-CACHE
-> Task :app:mapDebugSourceSetPaths
-> Task :app:generateDebugResources FROM-CACHE
-> Task :app:mergeDebugResources FROM-CACHE
-> Task :app:packageDebugResources FROM-CACHE
-> Task :app:parseDebugLocalResources FROM-CACHE
-> Task :app:createDebugCompatibleScreenManifests
-> Task :app:extractDeepLinksDebug FROM-CACHE
 
-> Task :app:processDebugMainManifest FAILED
-FAILURE: Build failed with an exception.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_6-1796484851736.json
+name: Android APK and AAB
 
-11 actionable tasks: 4 executed, 6 from cache, 1 up-to-date
-* What went wrong:
-Execution failed for task ':app:processDebugMainManifest'.
-> com.android.manifmerger.ManifestMerger2$MergeFailureException: Error parsing /home/runner/work/For-me/For-me/app/src/main/AndroidManifest.xml
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
 
-* Try:
-> Run with --stacktrace option to get the stack trace.
-> Run with --info or --debug option to get more log output.
-> Run with --scan to get full insights.
-> Get more help at https://help.gradle.org.
+permissions:
+  contents: read
 
-BUILD FAILED in 7s
-Error: Process completed with exit code 1.
-0s
-0s
-0s
-0s
-0s
-3s
-0s
-0s
-0s
-Footer
-© 2026 GitHub, Inc.
-Footer navigation
-Terms
-Privacy
-Security
-Status
-Community
-Docs
-Contact
-Manage cookies
-Do not share my personal information
+concurrency:
+  group: prayer-clock-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Verify and build Android artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    steps:
+      # 1. Download repository
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      # 2. Install Java
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # 3. Configure Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      # 4. Install required Android packages
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      # 5. Verify Android SDK
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          which sdkmanager
+          sdkmanager --list_installed
+
+      # 6. Install Gradle
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      # 7. Generate Gradle Wrapper
+      - name: Generate Gradle Wrapper
+        run: |
+          gradle wrapper \
+            --gradle-version 8.11.1 \
+            --distribution-type bin
+
+      - name: Make wrapper executable
+        run: chmod +x ./gradlew
+
+      # 8. Verify project structure
+      - name: Verify Android project files
+        run: |
+          echo "===== PROJECT FILES ====="
+
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+
+          echo "All required Gradle and Manifest files exist."
+
+          echo "===== APP SOURCE FILES ====="
+          find app/src -type f
+
+      # 9. Validate Android Manifest XML
+      - name: Validate Android Manifest
+        run: |
+          echo "Checking AndroidManifest.xml..."
+
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("app/src/main/AndroidManifest.xml"); print("Manifest XML is valid.")'
+
+          echo "===== MANIFEST CONTENT ====="
+          nl -ba app/src/main/AndroidManifest.xml
+
+      # 10. Verify Gradle
+      - name: Verify Gradle toolchain
+        run: |
+          java -version
+          ./gradlew --version
+
+      # 11. Run unit tests
+      - name: Run unit tests
+        run: |
+          ./gradlew --no-daemon clean testDebugUnitTest
+
+      # 12. Prepare optional signing
+      - name: Validate release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          supplied=0
+
+          for value in \
+            "$ANDROID_KEYSTORE_BASE64" \
+            "$ANDROID_KEYSTORE_PASSWORD" \
+            "$ANDROID_KEY_ALIAS" \
+            "$ANDROID_KEY_PASSWORD"; do
+
+            if [ -n "$value" ]; then
+              supplied=$((supplied + 1))
+            fi
+          done
+
+          if [ "$supplied" -eq 0 ]; then
+            echo "WARNING: Signing secrets are not configured."
+            exit 0
+          fi
+
+          if [ "$supplied" -ne 4 ]; then
+            echo "ERROR: All four signing secrets are required."
+            exit 1
+          fi
+
+          echo "$ANDROID_KEYSTORE_BASE64" \
+            | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+
+          keytool -list \
+            -keystore "$RUNNER_TEMP/release-key.jks" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS"
+
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" \
+            >> "$GITHUB_ENV"
+
+      # 13. Build APK and AAB
+      - name: Build Android APK and AAB
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon \
+            assembleDebug \
+            assembleRelease \
+            bundleRelease
+
+      # 14. Verify generated files
+      - name: Verify APK and AAB
+        run: |
+          echo "===== APK FILES ====="
+          find app/build/outputs/apk -type f -name "*.apk"
+
+          echo "===== AAB FILES ====="
+          find app/build/outputs/bundle -type f -name "*.aab"
+
+          test -n "$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+
+          test -n "$(find app/build/outputs/bundle -type f -name '*.aab' -print -quit)"
+
+          echo "APK and AAB files found successfully."
+
+      # 15. Upload APK and AAB
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: prayer-clock-android-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      # 16. Upload reports if build fails
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prayer-clock-build-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
